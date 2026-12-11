@@ -1,31 +1,53 @@
-import { createEffect, onCleanup } from 'solid-js';
+import { createSignal, onMount, onCleanup } from 'solid-js';
 import { communityService } from '@/services/community.service';
 import { authStore } from '@/stores/auth.store';
 import { toastService } from '@/services/toast.service';
 import type { ChatMessage } from '@/types';
 
 export function ChatPage() {
+  const [messages, setMessages] = createSignal<ChatMessage[]>([]);
+  const [sending, setSending] = createSignal(false);
   let messagesContainer: HTMLDivElement | undefined;
   let chatInput: HTMLInputElement | undefined;
+  let refreshTimer: number | undefined;
 
-  const messages = () => communityService.getMessages();
-  const currentEmail = () => authStore.userEmail();
-
-  const sendMessage = () => {
-    const text = chatInput?.value.trim();
-    if (!text) return;
-    if (!authStore.isLoggedIn()) {
-      toastService.show('يجب تسجيل الدخول أولاً');
-      return;
+  const loadMessages = async () => {
+    try {
+      setMessages(await communityService.getMessages());
+      requestAnimationFrame(() => {
+        if (messagesContainer) messagesContainer.scrollTop = messagesContainer.scrollHeight;
+      });
+    } catch (error) {
+      console.error('Failed to load community messages:', error);
     }
-    communityService.sendMessage(text);
-    if (chatInput) chatInput.value = '';
-    scrollToBottom();
   };
 
-  const scrollToBottom = () => {
-    if (messagesContainer) {
-      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+  onMount(() => {
+    void loadMessages();
+    refreshTimer = window.setInterval(() => { void loadMessages(); }, 15000);
+  });
+
+  onCleanup(() => {
+    if (refreshTimer !== undefined) window.clearInterval(refreshTimer);
+  });
+
+  const sendMessage = async () => {
+    const text = chatInput?.value.trim() || '';
+    if (!text) return;
+    if (!authStore.isLoggedIn()) {
+      toastService.show('سجّل الدخول أولًا لإرسال رسالة');
+      return;
+    }
+    setSending(true);
+    try {
+      await communityService.sendMessage(text);
+      if (chatInput) chatInput.value = '';
+      await loadMessages();
+    } catch (error) {
+      console.error('Failed to send community message:', error);
+      toastService.show('تعذر إرسال الرسالة');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -37,32 +59,19 @@ export function ChatPage() {
     }
   };
 
-  // تحديث تلقائي للرسائل كل 3 ثوان
-  const interval = setInterval(() => {
-    // لا شيء، فقط لإعادة التصيير
-  }, 3000);
-
-  onCleanup(() => clearInterval(interval));
-
   return (
     <div class="chatContainer">
-      <div
-        class="chatMessages"
-        ref={messagesContainer}
-        style={{ 'max-height': '320px' }}
-      >
+      <div class="chatMessages" ref={messagesContainer} style={{ 'max-height': '320px' }} aria-live="polite">
         {messages().length === 0 ? (
-          <div class="chatEmpty"> لا توجد رسائل بعد. كن أول من يكتب!</div>
+          <div class="chatEmpty">لا توجد رسائل بعد. كن أول من يكتب!</div>
         ) : (
           messages().map((msg) => {
-            const isMe = msg.senderEmail === currentEmail();
-            const cls = isMe ? 'chatMsg me' : 'chatMsg other';
-            const senderDisplay = isMe ? 'أنت' : msg.senderName || 'زائر';
+            const isMe = msg.senderId === authStore.userId();
             return (
-              <div class={cls}>
+              <div class={isMe ? 'chatMsg me' : 'chatMsg other'}>
                 <div>{msg.text}</div>
                 <div class="meta">
-                  <span class="name">{senderDisplay}</span>
+                  <span class="name">{isMe ? 'أنت' : msg.senderName || 'عضو'}</span>
                   <span>{formatTime(msg.time)}</span>
                 </div>
               </div>
@@ -74,10 +83,11 @@ export function ChatPage() {
         <input
           type="text"
           ref={chatInput}
+          maxlength="2000"
           placeholder="اكتب رسالتك..."
-          onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
+          onKeyDown={(event) => event.key === 'Enter' && void sendMessage()}
         />
-        <button onClick={sendMessage}>إرسال</button>
+        <button type="button" onClick={() => void sendMessage()} disabled={sending()}>{sending() ? 'جارٍ الإرسال…' : 'إرسال'}</button>
       </div>
     </div>
   );

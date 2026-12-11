@@ -7,20 +7,15 @@ declare global {
       adminEmail: string;
       projectName: string;
       bloggerDomain: string;
+      allowedDomains: string[];
+      assetsBaseUrl: string;
     }>;
-    google?: {
-      accounts: {
-        id: {
-          initialize: (opts: Record<string, unknown>) => void;
-          prompt: (cb?: (m: { isDisplayMoment: () => boolean }) => void) => void;
-          cancel: () => void;
-        };
-        oauth2: {
-          initTokenClient: (opts: Record<string, unknown>) => {
-            requestAccessToken: () => void;
-          };
-        };
-      };
-    };
+    updateAccountUI?: () => void;
+    openAccountSheet?: () => void;
+    closeAccountSheet?: () => void;
+    openCommunityMembers?: () => void;
+    openStatsPage?: () => void;
+    openProductsPage?: () => void;
+    handleLogout?: () => Promise<void> | void;
   }
 }

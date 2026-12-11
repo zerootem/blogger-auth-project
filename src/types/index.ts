@@ -1,24 +1,6 @@
-export interface UserSession {
-  id: number;
-  time: string;
-  os: string;
-  ip: string;
-  isCurrent: boolean;
-}
-
-export interface UserProfile {
-  name: string;
-  email: string;
-  picture: string;
-  joinDate: string;
-  isLoggedIn: boolean;
-  bio: string;
-  sessions: UserSession[];
-}
-
 export interface CommunityMember {
+  userId: string;
   name: string;
-  email: string;
   picture: string;
   joinDate: string;
   lastSeen: string;
@@ -27,8 +9,9 @@ export interface CommunityMember {
 }
 
 export interface ChatMessage {
+  id: string;
+  senderId: string;
   senderName: string;
-  senderEmail: string;
   text: string;
   time: string;
 }
@@ -40,5 +23,3 @@ export type SheetView =
   | 'stats'
   | 'products'
   | 'admin';
-
-export type LoginMethod = 'google' | 'guest';

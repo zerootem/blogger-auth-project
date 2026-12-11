@@ -1,74 +1,46 @@
 import type { CommunityMember, ChatMessage } from '@/types';
-import { storageService } from './storage.service';
+import { supabaseService } from './supabase.service';
+
+const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+
+function mapMember(record: Awaited<ReturnType<typeof supabaseService.getCommunityMembers>>[number]): CommunityMember {
+  const lastSeenMs = new Date(record.last_seen_at).getTime();
+  return {
+    userId: record.user_id,
+    name: record.display_name,
+    picture: record.picture_url,
+    bio: record.bio,
+    joinDate: record.joined_at,
+    lastSeen: record.last_seen_at,
+    online: Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs < ONLINE_WINDOW_MS,
+  };
+}
 
 export const communityService = {
-  addCurrentUserToCommunity(): void {
-    if (!storageService.isLoggedIn()) return;
-    const name = storageService.getUserName();
-    const email = storageService.getUserEmail();
-    const picture = storageService.getUserPicture();
-    const joinDate = storageService.getUserJoinDate();
-
-    const members = storageService.getCommunityMembers();
-    const existingIndex = members.findIndex((m) => m.email === email);
-
-    if (existingIndex === -1) {
-      members.push({
-        name,
-        email,
-        picture,
-        joinDate,
-        lastSeen: new Date().toISOString(),
-        online: true,
-        bio: storageService.getUserBio(),
-      });
-    } else {
-      members[existingIndex] = {
-        ...members[existingIndex],
-        lastSeen: new Date().toISOString(),
-        online: true,
-        bio: storageService.getUserBio(),
-      };
-    }
-
-    storageService.saveCommunityMembers(members);
+  async getMembers(): Promise<CommunityMember[]> {
+    const members = await supabaseService.getCommunityMembers();
+    return members.map(mapMember);
   },
 
-  getMembers(): CommunityMember[] {
-    return storageService.getCommunityMembers();
+  async getMemberById(userId: string): Promise<CommunityMember | null> {
+    const member = await supabaseService.getCommunityMember(userId);
+    return member ? mapMember(member) : null;
   },
 
-  deleteMember(email: string): void {
-    const members = storageService.getCommunityMembers().filter((m) => m.email !== email);
-    storageService.saveCommunityMembers(members);
+  async getMessages(): Promise<ChatMessage[]> {
+    const messages = await supabaseService.getCommunityMessages();
+    return messages.map((message) => ({
+      id: message.id,
+      senderId: message.sender_id,
+      senderName: message.sender?.display_name || 'عضو',
+      text: message.text,
+      time: message.created_at,
+    }));
   },
 
-  getMemberByEmail(email: string): CommunityMember | null {
-    return storageService.getCommunityMembers().find((m) => m.email === email) || null;
-  },
-
-  getMessages(): ChatMessage[] {
-    return storageService.getMessages();
-  },
-
-  sendMessage(text: string): void {
-    const messages = storageService.getMessages();
-    messages.push({
-      senderName: storageService.getUserName() || 'زائر',
-      senderEmail: storageService.getUserEmail(),
-      text,
-      time: new Date().toISOString(),
-    });
-    storageService.saveMessages(messages);
-  },
-
-  deleteMessage(index: number): void {
-    const messages = storageService.getMessages();
-    messages.splice(index, 1);
-    storageService.saveMessages(messages);
-  },
-
-  clearAllMessages(): void {
-    storageService.saveMessages([]);
+  async sendMessage(text: string): Promise<void> {
+    const normalized = text.trim();
+    if (!normalized || normalized.length > 2000) throw new Error('يجب أن تكون الرسالة بين حرف واحد و2000 حرف');
+    await supabaseService.sendCommunityMessage(normalized);
   },
 };

@@ -1,13 +1,26 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import solid from 'vite-plugin-solid';
 import vue from '@vitejs/plugin-vue';
 import path from 'path';
 
+const buildId = new Date().toISOString();
+
+const buildVersionPlugin: Plugin = {
+  name: 'modweeb-build-version',
+  buildStart() {
+    this.emitFile({
+      type: 'asset',
+      fileName: 'assets/version.json',
+      source: JSON.stringify({ buildId }),
+    });
+  },
+};
+
 export default defineConfig({
-  plugins: [
-    vue(),
-    solid(),
-  ],
+  plugins: [vue(), solid(), buildVersionPlugin],
+  define: {
+    __BUILD_ID__: JSON.stringify(buildId),
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),

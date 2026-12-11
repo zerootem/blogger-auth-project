@@ -2,6 +2,7 @@ import { createApp, h, defineComponent } from 'vue';
 import { Toaster, toast } from 'vue-sonner';
 import 'vue-sonner/style.css';
 import '@/styles/toast-custom.css';
+import { CONFIG } from '@/config';
 
 const CloseIcon = () => h('svg', {
   class: 'line',
@@ -11,9 +12,7 @@ const CloseIcon = () => h('svg', {
   stroke: 'currentColor',
   'stroke-width': '2',
   fill: 'none',
-}, [
-  h('path', { d: 'M18 6L6 18M6 6l12 12' })
-]);
+}, [h('path', { d: 'M18 6L6 18M6 6l12 12' })]);
 
 const CustomToast = defineComponent({
   props: {
@@ -23,7 +22,7 @@ const CustomToast = defineComponent({
     onClose: { type: Function, default: () => {} },
   },
   setup(props) {
-    return () => h('div', { class: 'pwa-toast-wrapper', role: 'alert' }, [
+    return () => h('div', { class: 'pwa-toast-wrapper', role: 'status', 'aria-live': 'polite' }, [
       h('div', { class: 'pwa-toast-message' }, [
         h('div', { class: 'pwa-toast-title' }, props.title),
         h('div', { class: 'pwa-toast-desc' }, props.message),
@@ -66,19 +65,29 @@ const app = createApp({
 });
 app.mount(container);
 
-function showUpdateToast() {
+let notifiedBuildId = '';
+
+function showUpdateToast(buildId = 'manual'): void {
+  if (notifiedBuildId === buildId) return;
+  notifiedBuildId = buildId;
   toast.custom((t) => h(CustomToast, {
     title: 'تحديث متوفر',
-    message: 'يوجد تحديث جديد، اضغط تحديث لإعادة تحميل الصفحة.',
-    onReload: () => location.reload(),
-    onClose: () => toast.dismiss(t.id),
+    message: 'نُشرت نسخة جديدة. حدّث الصفحة لتحميلها.',
+    onReload: () => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('_refresh', String(Date.now()));
+      window.location.replace(url.toString());
+    },
+    onClose: () => {
+      toast.dismiss(t.id);
+    },
   }), {
-    duration: 30000,
+    duration: Infinity,
     position: 'bottom-left',
   });
 }
 
-function showActionToast(message: string, actionLabel: string, actionOnClick: () => void) {
+function showActionToast(message: string, actionLabel: string, actionOnClick: () => void): void {
   toast(message, {
     action: { label: actionLabel, onClick: actionOnClick },
     position: 'bottom-left',
@@ -89,63 +98,31 @@ function showActionToast(message: string, actionLabel: string, actionOnClick: ()
 (window as any).showUpdateToast = showUpdateToast;
 (window as any).showActionToast = showActionToast;
 
-// منطق الخمول: يظهر التنبيه بعد 30 ثانية من عدم النشاط
-let lastActivity = Date.now();
-let idleToastShown = false;
-const IDLE_DELAY = 30000;
+const versionUrl = new URL('assets/version.json', CONFIG.assetsBaseUrl).toString();
+const VERSION_CHECK_INTERVAL = 5 * 60 * 1000;
+let versionCheckInFlight = false;
 
-function resetActivity(e?: Event) {
-  const target = e?.target;
-  if (target && target instanceof Element && typeof (target as Element).closest === 'function') {
-    if ((target as Element).closest('.pwa-toast-refresh, .pwa-toast-close')) return;
-  }
-  lastActivity = Date.now();
-  if (idleToastShown) {
-    toast.dismiss();
-    idleToastShown = false;
+async function checkForUpdate(): Promise<void> {
+  if (versionCheckInFlight || document.visibilityState === 'hidden') return;
+  versionCheckInFlight = true;
+  try {
+    const response = await fetch(`${versionUrl}?t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) return;
+    const data = await response.json() as { buildId?: string };
+    if (data.buildId && data.buildId !== __BUILD_ID__) showUpdateToast(data.buildId);
+  } catch (error) {
+    console.warn('تعذر التحقق من وجود تحديث:', error);
+  } finally {
+    versionCheckInFlight = false;
   }
 }
 
-['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(evt =>
-  window.addEventListener(evt, resetActivity, { passive: true })
-);
-window.addEventListener('mousemove', () => {
-  lastActivity = Date.now();
-}, { passive: true });
-
-setInterval(() => {
-  if (!idleToastShown && Date.now() - lastActivity >= IDLE_DELAY) {
-    idleToastShown = true;
-    showUpdateToast();
-  }
-}, 1000);
-
-// ===== كشف التحديثات عبر MutationObserver =====
-let lastChangeTime = Date.now();
-let updateToastShown = false;
-
-const observer = new MutationObserver((mutations) => {
-  const significant = mutations.some(m => {
-    const added = m.addedNodes.length;
-    const removed = m.removedNodes.length;
-    // نتجاهل التغييرات الصغيرة جداً
-    return added > 0 || removed > 0;
-  });
-
-  if (significant) {
-    const now = Date.now();
-    // إذا حدث تغيير بعد تحميل الصفحة بأكثر من 10 ثوان
-    if (now - lastChangeTime > 10000 && !updateToastShown) {
-      updateToastShown = true;
-      showUpdateToast();
-    } else {
-      lastChangeTime = now;
-    }
-  }
-});
-
-// مراقبة الجسم بالكامل
-observer.observe(document.body, {
-  childList: true,
-  subtree: true,
+void checkForUpdate();
+window.setInterval(() => { void checkForUpdate(); }, VERSION_CHECK_INTERVAL);
+window.addEventListener('focus', () => { void checkForUpdate(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void checkForUpdate();
 });

@@ -1,87 +1,82 @@
 import { render } from 'solid-js/web';
 import { App } from './App';
 import { authStore } from '@/stores/auth.store';
-import { googleAuthService } from '@/services/google-auth.service';
-import { toastService } from '@/services/toast.service';
-import { communityService } from '@/services/community.service';
 import { supabaseService } from '@/services/supabase.service';
-import { storageService } from '@/services/storage.service';
+import { toastService } from '@/services/toast.service';
 import '@/styles/auth.css';
 
-// تعريف الدوال العامة للقالب
 (window as any).openAccountSheet = () => authStore.openSheet('dashboard');
 (window as any).closeAccountSheet = () => authStore.closeSheet();
 (window as any).openCommunityMembers = () => authStore.openSheet('members');
 (window as any).openStatsPage = () => authStore.openSheet('stats');
 (window as any).openProductsPage = () => authStore.openSheet('products');
-(window as any).handleLogout = () => {
-  authStore.logout();
-  toastService.show('تم تسجيل الخروج بنجاح!');
+(window as any).handleLogout = async () => {
+  try {
+    await authStore.logout();
+    toastService.show('تم تسجيل الخروج بنجاح');
+  } catch (error) {
+    console.error('Sign out failed:', error);
+    toastService.show('تعذر تسجيل الخروج. حاول مجددًا.');
+  }
 };
 
-// تتبع زيارة المقال
-function trackArticleVisit() {
+async function trackArticleVisit(): Promise<void> {
+  if (!authStore.isLoggedIn() || !authStore.userId()) return;
   const titleElement = document.querySelector('h1.post-title, h1.entry-title, h3.post-title a');
   const title = titleElement?.textContent?.trim() || document.title.split('|')[0].trim();
   const url = window.location.href;
-
-  if (title && (window.location.pathname.includes('/p/') || window.location.pathname.includes('.html'))) {
-    storageService.setLastVisitedArticle(title, url);
-    if (authStore.isLoggedIn()) {
-      supabaseService.setLastVisitedArticle(authStore.userEmail(), { title, url });
-    }
+  if (!title || !(window.location.pathname.includes('/p/') || window.location.pathname.includes('.html'))) return;
+  try {
+    await supabaseService.setLastVisitedArticle(authStore.userId(), { title, url });
+  } catch (error) {
+    console.warn('تعذر حفظ آخر مقال على الحساب:', error);
   }
 }
 
-// تحميل نظام التنبيهات المستقل
-async function initToastSystem() {
+let presenceTimer: number | undefined;
+
+function touchCommunityPresence(): void {
+  if (document.visibilityState !== 'visible' || !authStore.isLoggedIn() || !authStore.userId()) return;
+  void supabaseService.touchCommunityPresence(authStore.userId()).catch((error) => {
+    console.warn('تعذر تحديث حالة النشاط:', error);
+  });
+}
+
+function startPresenceTracking(): void {
+  touchCommunityPresence();
+  if (presenceTimer !== undefined) window.clearInterval(presenceTimer);
+  presenceTimer = window.setInterval(touchCommunityPresence, 60_000);
+  document.addEventListener('visibilitychange', touchCommunityPresence);
+}
+
+async function initToastSystem(): Promise<void> {
   if (!document.getElementById('vue-toast-root')) {
     const container = document.createElement('div');
     container.id = 'vue-toast-root';
     document.body.appendChild(container);
   }
-  // نحمّل ملف toast.js إذا لم يُحمل مسبقًا
-  if (!(window as any).toast) {
-    await import('./toast-main');
-  }
+  if (!(window as any).toast) await import('./toast-main');
 }
 
-function initApp() {
+async function initApp(): Promise<void> {
   const root = document.getElementById('modpro-auth-root');
-  if (root) {
-    render(() => <App />, root);
+  if (root) render(() => <App />, root);
+
+  try {
+    await authStore.initialize();
+  } catch (error) {
+    console.error('Supabase Auth initialization failed:', error);
+    toastService.show('تعذر استعادة جلسة الدخول. تحقق من الاتصال.');
   }
 
-  trackArticleVisit();
-
-  if (!authStore.isLoggedIn()) {
-    googleAuthService.initOneTap((googleUser) => {
-      authStore.login(googleUser.name, googleUser.email, googleUser.picture);
-      communityService.addCurrentUserToCommunity();
-      toastService.show(`أهلاً بك، ${googleUser.name}!`);
-    });
-  }
-
-  if (authStore.isLoggedIn()) {
-    communityService.addCurrentUserToCommunity();
-  }
-
-  // بدء نظام التنبيهات دائمًا
-  initToastSystem();
-
-  if (typeof (window as any).updateAccountUI === 'function') {
-    (window as any).updateAccountUI();
-  }
+  startPresenceTracking();
+  await trackArticleVisit();
+  await initToastSystem();
+  if (typeof (window as any).updateAccountUI === 'function') (window as any).updateAccountUI();
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initApp);
+  document.addEventListener('DOMContentLoaded', () => { void initApp(); }, { once: true });
 } else {
-  initApp();
+  void initApp();
 }
-
-window.addEventListener('storage', (e) => {
-  if (e.key === 'userLoggedIn' || e.key === 'userName' || e.key === 'userPicture' || e.key === 'userBio') {
-    window.location.reload();
-  }
-});

@@ -6,7 +6,7 @@
   width: 375px;
   max-width: 90vw;
   display: block;
-  z-index: 4;
+  z-index: 1200;
   visibility: hidden;
   opacity: 0;
   transition: visibility var(--trans-2, 0.3s), opacity var(--trans-2, 0.3s);
@@ -129,7 +129,7 @@
     inset: 0;
     width: 100%;
     max-width: 100%;
-    z-index: 20;
+    z-index: 1200;
     pointer-events: none;
     display: block;
   }
@@ -160,7 +160,7 @@
     transform: none;
     transition: bottom var(--trans-2, 0.3s);
     position: fixed;
-    bottom: -60px;
+    bottom: calc(-60px - env(safe-area-inset-bottom, 0px));
     top: auto;
     left: 0;
     right: 0;
@@ -169,6 +169,7 @@
 
   .lgnBottomSheet.visible .lgnSheet {
     bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     top: unset;
     transform: none;
   }
@@ -291,3 +292,6 @@
 .chartContainer canvas {
   max-height: 140px;
 }
+
+.guestCard .gBtn:disabled { opacity: .6; cursor: wait; }
+.memberItem { width: 100%; text-align: start; color: inherit; font: inherit; }

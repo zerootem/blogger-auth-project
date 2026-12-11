@@ -15,3 +15,6 @@
 
 /assets/fab.css
   Cache-Control: no-cache, must-revalidate
+
+/assets/version.json
+  Cache-Control: no-store, max-age=0, must-revalidate
