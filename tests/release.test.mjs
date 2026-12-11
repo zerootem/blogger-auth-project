@@ -16,6 +16,13 @@ test('build output contains stable Blogger entrypoints and version marker', asyn
   assert.ok(Number.isFinite(Date.parse(version.buildId)), 'buildId must be a parseable timestamp');
 });
 
+test('toast updater bundle embeds the same build ID and no unresolved placeholder', async () => {
+  const version = JSON.parse(await readFile(resolve(assets, 'version.json'), 'utf8'));
+  const toast = await readFile(resolve(assets, 'toast.js'), 'utf8');
+  assert.doesNotMatch(toast, /__BUILD_ID__/);
+  assert.ok(toast.includes(version.buildId), 'toast bundle build ID must match version.json');
+});
+
 test('version marker is configured not to be cached by Cloudflare Pages', async () => {
   const headers = await readFile(resolve(root, 'dist/_headers'), 'utf8');
   assert.match(headers, /\/assets\/version\.json[\s\S]*?Cache-Control:\s*no-store/);
